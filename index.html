@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>4번 달걀의 비밀</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-tap-highlight-color: transparent; touch-action: none; }
+  html, body { width: 100%; height: 100%; background: #222; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+  #wrap { position: relative; width: 100vw; height: 100vh; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  #hud { position: absolute; top: 16px; left: 18px; right: 18px; display: flex; justify-content: space-between; align-items: center; z-index: 10; pointer-events: none; }
+  .hb { background: rgba(0,0,0,0.45); color: #fff; padding: 10px 20px; border-radius: 28px; font-size: 22px; font-weight: 700; display: flex; align-items: center; gap: 8px; font-family: 'Segoe UI', sans-serif; }
+  #pbar { position: absolute; top: 66px; left: 18px; right: 18px; height: 8px; background: rgba(255,255,255,0.3); border-radius: 4px; z-index: 10; pointer-events: none; }
+  #pbfill { height: 100%; background: #FFE03A; border-radius: 4px; width: 0%; transition: width .3s; }
+  #overlay { position: absolute; inset: 0; background: rgba(0,0,0,0.65); display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 20; }
+  #overlay h1 { color: #FFE03A; font-size: 42px; font-weight: 800; text-align: center; line-height: 1.3; margin-bottom: 14px; text-shadow: 3px 3px 0 #000; font-family: 'Segoe UI', sans-serif; }
+  #overlay p { color: #fff; font-size: 22px; text-align: center; margin-bottom: 36px; line-height: 1.8; padding: 0 40px; font-family: 'Segoe UI', sans-serif; }
+  .obtn { background: #FFE03A; color: #333; border: none; border-radius: 40px; padding: 20px 60px; font-size: 24px; font-weight: 700; cursor: pointer; box-shadow: 0 6px 0 #b8960a; font-family: 'Segoe UI', sans-serif; min-width: 240px; min-height: 70px; }
+  .obtn:active { transform: translateY(4px); box-shadow: 0 2px 0 #b8960a; }
+  #flybtn {
+    position: absolute; bottom: 28px; left: 50%; transform: translateX(-50%);
+    background: #fff; border: none; border-radius: 50%;
+    width: 130px; height: 130px; font-size: 60px;
+    box-shadow: 0 6px 18px rgba(0,0,0,0.35);
+    cursor: pointer; display: flex; align-items: center; justify-content: center;
+    z-index: 15; -webkit-touch-callout: none;
+  }
+  #flybtn:active { transform: translateX(-50%) scale(0.91); box-shadow: 0 2px 8px rgba(0,0,0,0.3); }
+  #hint {
+    position: absolute; bottom: 172px; left: 50%; transform: translateX(-50%);
+    color: rgba(255,255,255,0.92); font-size: 18px; font-weight: 700;
+    background: rgba(0,0,0,0.35); padding: 8px 20px; border-radius: 18px;
+    pointer-events: none; white-space: nowrap; z-index: 10;
+    font-family: 'Segoe UI', sans-serif;
+  }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="c"></canvas>
+  <div id="hud">
+    <div class="hb">❤️ <span id="ld">3</span></div>
+    <div class="hb" id="td">⏱ 60s</div>
+  </div>
+  <div id="pbar"><div id="pbfill"></div></div>
+  <div id="hint">버튼을 누르고 있으면 위로!</div>
+  <button id="flybtn">🐔</button>
+  <div id="overlay">
+    <div style="font-size:90px;margin-bottom:16px">🥚</div>
+    <h1>4번 달걀의 비밀</h1>
+    <p>닭장에 갇힌 닭이 하늘로 탈출합니다!<br>버튼을 꾹 누르면 올라가요.<br>농부와 여우를 피해 60초를 버텨요!</p>
+    <button class="obtn" id="startBtn">🐔 탈출 시작!</button>
+  </div>
+</div>
+
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const wrap = document.getElementById('wrap');
+let W, H;
+
+function resize() {
+  W = canvas.width = wrap.offsetWidth;
+  H = canvas.height = wrap.offsetHeight;
+}
+resize();
+window.addEventListener('resize', resize);
+
+const TOTAL = 60;
+const GROUND_H = 80;
+const PLAYER_X = 120;
+
+let game = { running: false };
+let timerInt = null, rafId = null;
+let clouds = [
+  {x:120,y:70,s:1.4},{x:380,y:120,s:1},{x:600,y:55,s:1.6},{x:850,y:100,s:1.1},{x:1100,y:65,s:1.3}
+];
+
+function playerMinY() { return 60; }
+function playerMaxY() { return H - GROUND_H - 36; }
+
+function drawBg() {
+  let g = ctx.createLinearGradient(0,0,0,H);
+  g.addColorStop(0,'#5BAEE8'); g.addColorStop(0.65,'#A8D8F0'); g.addColorStop(1,'#C5EAB0');
+  ctx.fillStyle = g; ctx.fillRect(0,0,W,H);
+
+  clouds.forEach(cl => {
+    cl.x -= 0.6 * cl.s;
+    if (cl.x < -160) cl.x = W + 100;
+    drawCloud(cl.x, cl.y, cl.s);
+  });
+
+  // 땅
+  let gg = ctx.createLinearGradient(0, H-GROUND_H, 0, H);
+  gg.addColorStop(0,'#6CC430'); gg.addColorStop(1,'#4E9A25');
+  ctx.fillStyle = gg; ctx.fillRect(0, H-GROUND_H, W, GROUND_H);
+  ctx.fillStyle = '#3d7a1e'; ctx.fillRect(0, H-GROUND_H-4, W, 4);
+
+  // 울타리
+  ctx.fillStyle = '#8B5E2A';
+  for (let x = 0; x < W; x += 40) ctx.fillRect(x, H-GROUND_H-4, 9, 30);
+  ctx.fillStyle = '#A06A30';
+  ctx.fillRect(0, H-GROUND_H+12, W, 6);
+  ctx.fillRect(0, H-GROUND_H+24, W, 6);
+
+  // 헛간
+  ctx.font = '64px serif'; ctx.textAlign = 'right';
+  ctx.fillText('🏚️', W-28, H-GROUND_H-6);
+}
+
+function drawCloud(x, y, s) {
+  ctx.save(); ctx.globalAlpha = 0.88; ctx.fillStyle = '#fff';
+  [[0,0,36],[26,-12,26],[52,0,32],[80,0,26]].forEach(([dx,dy,r]) => {
+    ctx.beginPath(); ctx.arc(x+dx*s, y+dy*s, r*s, 0, Math.PI*2); ctx.fill();
+  });
+  ctx.restore();
+}
+
+function drawPlayer() {
+  const py = game.py;
+  if (game.inv > 0 && Math.floor(game.frame/5) % 2 === 1) return;
+  ctx.save();
+  ctx.font = '54px serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  if (game.pressing) {
+    ctx.translate(PLAYER_X, py);
+    ctx.rotate(-0.15 + Math.sin(game.frame * 0.4) * 0.12);
+    ctx.fillText('🐓', 0, 0);
+  } else {
+    ctx.fillText('🐓', PLAYER_X, py);
+  }
+  ctx.restore();
+  if (game.pressing) {
+    ctx.save(); ctx.globalAlpha = 0.3; ctx.strokeStyle = '#fff'; ctx.lineWidth = 3;
+    for (let i = 0; i < 3; i++) {
+      const ly = py - 14 + i * 14;
+      ctx.beginPath(); ctx.moveTo(PLAYER_X-60, ly); ctx.lineTo(PLAYER_X-34, ly); ctx.stroke();
+    }
+    ctx.restore();
+  }
+}
+
+function drawObs() {
+  game.obstacles.forEach(o => {
+    ctx.font = o.size + 'px serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(o.emoji, o.x, o.y);
+  });
+}
+
+function spawnObs() {
+  const types = [
+    {emoji:'🧑‍🌾', size:46, w:38, h:44},
+    {emoji:'🦊',   size:40, w:34, h:34},
+    {emoji:'🦅',   size:36, w:32, h:30},
+    {emoji:'🧑‍🌾', size:50, w:40, h:48},
+  ];
+  const t = types[Math.floor(Math.random() * types.length)];
+  const minY = playerMinY() + 24;
+  const maxY = playerMaxY() - 10;
+  let y;
+  if (Math.random() < 0.65) {
+    const near = game.py + (Math.random() - 0.5) * 130;
+    y = Math.max(minY, Math.min(maxY, near));
+  } else {
+    y = minY + Math.random() * (maxY - minY);
+  }
+  const elapsed = TOTAL - game.time;
+  const speed = 4 + elapsed * 0.04 + Math.random() * 2;
+  game.obstacles.push({...t, x: W + 50, y, speed});
+}
+
+function collide(o) {
+  const dx = Math.abs(PLAYER_X - o.x), dy = Math.abs(game.py - o.y);
+  return dx < (20 + o.w/2) && dy < (20 + o.h/2);
+}
+
+function hit() {
+  if (game.inv > 0) return;
+  game.lives--;
+  document.getElementById('ld').textContent = game.lives;
+  game.inv = 90;
+  if (game.lives <= 0) endGame(false);
+}
+
+function endGame(win) {
+  game.running = false;
+  cancelAnimationFrame(rafId);
+  clearInterval(timerInt);
+  const ov = document.getElementById('overlay');
+  ov.innerHTML = win ? `
+    <div style="font-size:90px;margin-bottom:14px">🎉</div>
+    <h1 style="color:#FFE03A;font-size:40px;font-weight:800;text-align:center;line-height:1.3;margin-bottom:14px;text-shadow:3px 3px 0 #000;font-family:'Segoe UI',sans-serif">닭장 탈출 성공!!!</h1>
+    <p style="color:#fff;font-size:22px;text-align:center;margin-bottom:36px;line-height:1.9;padding:0 40px;font-family:'Segoe UI',sans-serif">드디어 4번 달걀이 아닌<br>달걀을 낳을 수 있어! 🥚✨<br><span style="font-size:48px">🥚🥚🥚🥚🥚</span></p>
+    <button class="obtn" onclick="startGame()" style="background:#FFE03A;color:#333;border:none;border-radius:40px;padding:20px 60px;font-size:24px;font-weight:700;cursor:pointer;box-shadow:0 6px 0 #b8960a;font-family:'Segoe UI',sans-serif">🥳 한번 더!</button>` : `
+    <div style="font-size:88px;margin-bottom:14px">😢</div>
+    <h1 style="color:#fff;font-size:40px;font-weight:800;text-align:center;margin-bottom:14px;text-shadow:3px 3px 0 #000;font-family:'Segoe UI',sans-serif">닭장 탈출 실패...</h1>
+    <p style="color:#ddd;font-size:22px;text-align:center;margin-bottom:36px;line-height:1.8;padding:0 40px;font-family:'Segoe UI',sans-serif">농부한테 잡혔어요!<br>다시 도전해보세요!</p>
+    <button class="obtn" onclick="startGame()" style="background:#FFE03A;color:#333;border:none;border-radius:40px;padding:20px 60px;font-size:24px;font-weight:700;cursor:pointer;box-shadow:0 6px 0 #b8960a;font-family:'Segoe UI',sans-serif">🔄 다시 도전!</button>`;
+  ov.style.display = 'flex';
+}
+
+function loop() {
+  if (!game.running) return;
+  game.frame++;
+
+  const gravity = 0.5, lift = -0.85, maxUp = -8, maxDown = 9;
+  if (game.pressing) game.vy = Math.max(game.vy + lift, maxUp);
+  else              game.vy = Math.min(game.vy + gravity, maxDown);
+  game.py += game.vy;
+  if (game.py < playerMinY()) { game.py = playerMinY(); game.vy = 0; }
+  if (game.py > playerMaxY()) { game.py = playerMaxY(); game.vy = 0; }
+
+  game.spawnT++;
+  if (game.spawnT >= game.spawnInt) {
+    spawnObs(); game.spawnT = 0;
+    game.spawnInt = Math.max(48, game.spawnInt - 1.5);
+  }
+
+  for (let i = game.obstacles.length - 1; i >= 0; i--) {
+    const o = game.obstacles[i];
+    o.x -= o.speed;
+    if (o.x < -70) { game.obstacles.splice(i, 1); continue; }
+    if (collide(o)) { hit(); game.obstacles.splice(i, 1); }
+  }
+
+  if (game.inv > 0) game.inv--;
+
+  ctx.clearRect(0, 0, W, H);
+  drawBg(); drawObs(); drawPlayer();
+  rafId = requestAnimationFrame(loop);
+}
+
+function startGame() {
+  document.getElementById('overlay').style.display = 'none';
+  document.getElementById('hint').style.display = 'block';
+  game = {
+    running: true, lives: 3, time: TOTAL, frame: 0, pressing: false,
+    vy: 0, py: H / 2, obstacles: [], spawnT: 55, spawnInt: 90, inv: 0
+  };
+  document.getElementById('ld').textContent = '3';
+  document.getElementById('td').textContent = '⏱ 60s';
+  document.getElementById('pbfill').style.width = '0%';
+  clearInterval(timerInt);
+  timerInt = setInterval(() => {
+    if (!game.running) return;
+    game.time--;
+    document.getElementById('td').textContent = '⏱ ' + game.time + 's';
+    document.getElementById('pbfill').style.width = ((TOTAL - game.time) / TOTAL * 100) + '%';
+    if (game.time <= 0) endGame(true);
+  }, 1000);
+  cancelAnimationFrame(rafId);
+  loop();
+}
+
+const fb = document.getElementById('flybtn');
+
+fb.addEventListener('touchstart', e => {
+  e.preventDefault(); e.stopPropagation();
+  if (game.running) { game.pressing = true; document.getElementById('hint').style.display = 'none'; }
+}, {passive: false});
+
+fb.addEventListener('touchend', e => {
+  e.preventDefault(); e.stopPropagation();
+  game.pressing = false;
+}, {passive: false});
+
+fb.addEventListener('touchcancel', e => {
+  e.preventDefault();
+  game.pressing = false;
+}, {passive: false});
+
+fb.addEventListener('mousedown', () => {
+  if (game.running) { game.pressing = true; document.getElementById('hint').style.display = 'none'; }
+});
+document.addEventListener('mouseup', () => { game.pressing = false; });
+
+document.addEventListener('keydown', e => {
+  if (e.code === 'Space') { e.preventDefault(); if (game.running) game.pressing = true; }
+});
+document.addEventListener('keyup', e => {
+  if (e.code === 'Space') game.pressing = false;
+});
+
+document.getElementById('startBtn').addEventListener('click', startGame);
+document.getElementById('startBtn').addEventListener('touchend', e => {
+  e.preventDefault(); startGame();
+});
+</script>
+</body>
+</html>
